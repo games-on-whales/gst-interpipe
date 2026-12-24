@@ -44,7 +44,7 @@ typedef struct _GstInterPipeListenerPriv GstInterPipeListenerPriv;
 struct _GstInterPipeListenerPriv
 {
   GstInterPipeIListener *listener;
-  const gchar *listen_to;
+  gchar *listen_to;
 };
 
 /* Global mutexes for singletons */
@@ -133,7 +133,7 @@ gst_inter_pipe_listen_node (GstInterPipeIListener * listener,
       gst_inter_pipe_leave_node_priv (listener);
 
   } else {
-    listener_priv = g_malloc (sizeof (GstInterPipeListenerPriv));
+    listener_priv = g_malloc0 (sizeof (GstInterPipeListenerPriv));
     listener_priv->listener = listener;
   }
 
@@ -145,11 +145,14 @@ gst_inter_pipe_listen_node (GstInterPipeIListener * listener,
      when it connects */
   if (node == NULL) {
     GST_INFO ("Node is not available yet, connecting later.");
-    listener_priv->listen_to = NULL;
+    g_clear_pointer (&listener_priv->listen_to, g_free);
   } else {
     if (!gst_inter_pipe_inode_add_listener (node, listener))
       goto add_failed;
-    listener_priv->listen_to = node_name;
+    /* Keep a copy: the caller's string can be freed by another listen-to
+       switch while this entry is still in use */
+    g_free (listener_priv->listen_to);
+    listener_priv->listen_to = g_strdup (node_name);
   }
 
   g_hash_table_insert (listeners, (gchar *) listener_name,
@@ -187,6 +190,7 @@ gst_inter_pipe_leave_listeners_table (GstInterPipeIListener * listener)
   if (!g_hash_table_remove (listeners, listener_name))
     return FALSE;
 
+  g_free (listener_priv->listen_to);
   g_free (listener_priv);
 
   return TRUE;
@@ -235,7 +239,7 @@ no_node:
   {
     GST_WARNING ("Node %s not found. Could not leave node.",
         listener_priv->listen_to);
-    listener_priv->listen_to = NULL;
+    g_clear_pointer (&listener_priv->listen_to, g_free);
     return FALSE;
   }
 remove_error:
@@ -243,7 +247,7 @@ remove_error:
     GST_WARNING
         ("The listener %s was not listening to %s, there's something very wrong",
         listener_name, listener_priv->listen_to);
-    listener_priv->listen_to = NULL;
+    g_clear_pointer (&listener_priv->listen_to, g_free);
     return FALSE;
   }
 
